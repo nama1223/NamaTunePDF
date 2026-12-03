@@ -607,7 +607,7 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
       <label data-i18n="splitLosslessLabel">保存方式</label>
       <label style="flex:1;display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
         <input type="checkbox" id="splitLosslessMode" onchange="updateSplitModalUI()">
-        <span data-i18n="splitLosslessCb">無劣化で分割（可能なページのみ）</span>
+        <span id="splitLosslessCbLabel" data-i18n="splitLosslessCb">無劣化で分割（可能なページのみ）</span>
       </label>
     </div>
     <div id="splitLosslessNote" style="font-size:10px;color:var(--text3);line-height:1.5"></div>
@@ -763,6 +763,10 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
 <script>
 // =====================================================
 // 更新履歴
+// [v2.2] NamaTunePDF
+//   - A3→A4分割: 全ページ無劣化対応と判定できた時は、チェックの文言を
+//     「無劣化で分割（全ページ対応）」に切り替えて明記（「可能なページのみ」の
+//     括弧書きが不安を煽るため。一部のみ対応の時は従来表記のまま）
 // [v2.1] NamaTunePDF
 //   - A3→A4分割: 無劣化分割を追加（方式B＝埋め込み。元ページを本物の半分サイズの
 //     ページへ無劣化のまま配置するため、CropBox を見ないソフトでも表示が崩れない。
@@ -876,7 +880,8 @@ ja: {
   splitResLabel: '解像度', splitResHi: '高品質（推奨）', splitResOrig: '元の解像度に合わせる',
   splitNote: '各ページを左右に2分割し、それぞれ別ページとして出力します。傾き補正も反映されます。',
   splitLosslessLabel: '保存方式', splitLosslessCb: '無劣化で分割（可能なページのみ）',
-  splitLosslessOk: '✓ ベクター文字・元画像データを保持したまま分割できます（見えない半分のデータも残るため、容量は増えます）',
+  splitLosslessOk: '✓ 全ページ、ベクター文字・元画像データを保持したまま分割できます（見えない半分のデータも残るため、容量は増えます）',
+  splitLosslessCbAll: '無劣化で分割（全ページ対応）',
   splitSortNote: '並べ替えタブに渡す場合は、画像化して分割します',
   ssTitle: '✂ 区切りで分割保存', ssFileLabel: '共通ファイル名', ssStartLabel: '連番開始',
   ssTokensNote: '{seq}=連番　{seq2}/{seq3}=ゼロ埋め(2/3桁)　{name}=区切り名　{file}=元ファイル名',
@@ -997,7 +1002,8 @@ en: {
   splitResLabel: 'Resolution', splitResHi: 'High quality (recommended)', splitResOrig: 'Match original resolution',
   splitNote: 'Splits each page into left and right halves and outputs them as separate pages. Skew corrections are applied too.',
   splitLosslessLabel: 'Save mode', splitLosslessCb: 'Lossless split (where possible)',
-  splitLosslessOk: '✓ Splits while keeping vector text and original image data (the hidden half stays in the data, so the file grows)',
+  splitLosslessOk: '✓ All pages can be split while keeping vector text and original image data (the hidden half stays in the data, so the file grows)',
+  splitLosslessCbAll: 'Lossless split (all pages supported)',
   splitSortNote: 'Sending to the sort tab uses image-based splitting',
   ssTitle: '✂ Save split by dividers', ssFileLabel: 'Common file name', ssStartLabel: 'Start number',
   ssTokensNote: '{seq} = number, {seq2}/{seq3} = zero-padded (2/3 digits), {name} = divider name, {file} = source file name',
@@ -1900,15 +1906,16 @@ async function canvasToPng(canvas){
 // =====================================================
 // エクスポート
 // =====================================================
-let splitCapableAny=false, splitNoteHtml='', splitNoteColor='';
+let splitCapableAny=false, splitCapableAll=false, splitNoteHtml='', splitNoteColor='';
 function openSplitModal(){
   if(pages.length===0)return;
   const cb=document.getElementById('splitLosslessMode');
   const note=document.getElementById('splitLosslessNote');
   splitCapableAny=pages.some(p=>p.losslessCapable);
+  splitCapableAll=splitCapableAny&&pages.every(p=>p.losslessCapable);
   if(splitCapableAny){
     cb.disabled=false;cb.checked=true;
-    const allCapable=pages.every(p=>p.losslessCapable);
+    const allCapable=splitCapableAll;
     splitNoteHtml=allCapable?tr('splitLosslessOk'):tr('losslessNotePartial');
     splitNoteColor=allCapable?'var(--green)':'var(--amber)';
   }else{
@@ -1926,6 +1933,8 @@ function updateSplitModalUI(){
   const cb=document.getElementById('splitLosslessMode');
   const note=document.getElementById('splitLosslessNote');
   if(!cb||!note)return;
+  const lbl=document.getElementById('splitLosslessCbLabel');
+  if(lbl)lbl.textContent=tr(splitCapableAll?'splitLosslessCbAll':'splitLosslessCb');
   const sortMode=document.getElementById('splitAfter')?.value==='sort';
   cb.disabled=sortMode||!splitCapableAny;
   const useLossless=!sortMode&&cb.checked&&splitCapableAny;
