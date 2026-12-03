@@ -601,8 +601,16 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
     </div>
     <div class="modal-row">
       <label data-i18n="splitAfterLabel">出力後の動作</label>
-      <select id="splitAfter"><option value="download" data-i18n="splitAfterDl">ダウンロードのみ</option><option value="sort" data-i18n="splitAfterSort">並べ替えタブに渡す</option></select>
+      <select id="splitAfter" onchange="updateSplitModalUI()"><option value="download" data-i18n="splitAfterDl">ダウンロードのみ</option><option value="sort" data-i18n="splitAfterSort">並べ替えタブに渡す</option></select>
     </div>
+    <div class="modal-row">
+      <label data-i18n="splitLosslessLabel">保存方式</label>
+      <label style="flex:1;display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer">
+        <input type="checkbox" id="splitLosslessMode" onchange="updateSplitModalUI()">
+        <span data-i18n="splitLosslessCb">無劣化で分割（可能なページのみ）</span>
+      </label>
+    </div>
+    <div id="splitLosslessNote" style="font-size:10px;color:var(--text3);line-height:1.5"></div>
     <div class="modal-row">
       <label data-i18n="splitResLabel">解像度</label>
       <select id="splitResMode" style="flex:1">
@@ -755,6 +763,11 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
 <script>
 // =====================================================
 // 更新履歴
+// [v2.1] NamaTunePDF
+//   - A3→A4分割: 無劣化分割を追加（方式B＝埋め込み。元ページを本物の半分サイズの
+//     ページへ無劣化のまま配置するため、CropBox を見ないソフトでも表示が崩れない。
+//     見えない半分のデータも残るので容量は増える。無劣化不可のページは従来の画像化に
+//     フォールバック。「並べ替えタブに渡す」場合は従来どおり画像化）
 // [v2.0] NamaTunePDF
 //   - 並べ替えタブ: ドロップ失敗バグ修正（最後尾以降でも正常動作）
 //   - 並べ替えタブ: ページ表示左右に前後ナビボタン追加（全高）
@@ -862,6 +875,9 @@ ja: {
   splitAfterLabel: '出力後の動作', splitAfterDl: 'ダウンロードのみ', splitAfterSort: '並べ替えタブに渡す',
   splitResLabel: '解像度', splitResHi: '高品質（推奨）', splitResOrig: '元の解像度に合わせる',
   splitNote: '各ページを左右に2分割し、それぞれ別ページとして出力します。傾き補正も反映されます。',
+  splitLosslessLabel: '保存方式', splitLosslessCb: '無劣化で分割（可能なページのみ）',
+  splitLosslessOk: '✓ ベクター文字・元画像データを保持したまま分割できます（見えない半分のデータも残るため、容量は増えます）',
+  splitSortNote: '並べ替えタブに渡す場合は、画像化して分割します',
   ssTitle: '✂ 区切りで分割保存', ssFileLabel: '共通ファイル名', ssStartLabel: '連番開始',
   ssTokensNote: '{seq}=連番　{seq2}/{seq3}=ゼロ埋め(2/3桁)　{name}=区切り名　{file}=元ファイル名',
   ssPresetLabel: '区切り名プリセット（改行区切り）', ssPickerDefault: '— 保存済みプリセットを呼び出す —',
@@ -980,6 +996,9 @@ en: {
   splitAfterLabel: 'After output', splitAfterDl: 'Download only', splitAfterSort: 'Send to Reorder tab',
   splitResLabel: 'Resolution', splitResHi: 'High quality (recommended)', splitResOrig: 'Match original resolution',
   splitNote: 'Splits each page into left and right halves and outputs them as separate pages. Skew corrections are applied too.',
+  splitLosslessLabel: 'Save mode', splitLosslessCb: 'Lossless split (where possible)',
+  splitLosslessOk: '✓ Splits while keeping vector text and original image data (the hidden half stays in the data, so the file grows)',
+  splitSortNote: 'Sending to the sort tab uses image-based splitting',
   ssTitle: '✂ Save split by dividers', ssFileLabel: 'Common file name', ssStartLabel: 'Start number',
   ssTokensNote: '{seq} = number, {seq2}/{seq3} = zero-padded (2/3 digits), {name} = divider name, {file} = source file name',
   ssPresetLabel: 'Divider-name presets (one per line)', ssPickerDefault: '— Load a saved preset —',
@@ -1881,13 +1900,47 @@ async function canvasToPng(canvas){
 // =====================================================
 // エクスポート
 // =====================================================
-function openSplitModal(){document.getElementById('splitModal').classList.add('open');}
+let splitCapableAny=false, splitNoteHtml='', splitNoteColor='';
+function openSplitModal(){
+  if(pages.length===0)return;
+  const cb=document.getElementById('splitLosslessMode');
+  const note=document.getElementById('splitLosslessNote');
+  splitCapableAny=pages.some(p=>p.losslessCapable);
+  if(splitCapableAny){
+    cb.disabled=false;cb.checked=true;
+    const allCapable=pages.every(p=>p.losslessCapable);
+    splitNoteHtml=allCapable?tr('splitLosslessOk'):tr('losslessNotePartial');
+    splitNoteColor=allCapable?'var(--green)':'var(--amber)';
+  }else{
+    cb.disabled=true;cb.checked=false;
+    splitNoteHtml=tr('losslessNoteNg')+(losslessLoadError
+      ? trf('losslessReasonLoad',escapeHtml(losslessLoadError))
+      : tr('losslessReasonNone'));
+    splitNoteColor='var(--amber)';
+  }
+  note.innerHTML=splitNoteHtml;note.style.color=splitNoteColor;
+  updateSplitModalUI();
+  document.getElementById('splitModal').classList.add('open');
+}
+function updateSplitModalUI(){
+  const cb=document.getElementById('splitLosslessMode');
+  const note=document.getElementById('splitLosslessNote');
+  if(!cb||!note)return;
+  const sortMode=document.getElementById('splitAfter')?.value==='sort';
+  cb.disabled=sortMode||!splitCapableAny;
+  const useLossless=!sortMode&&cb.checked&&splitCapableAny;
+  ['splitResMode','splitFormat','splitQuality'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=useLossless;});
+  if(sortMode){note.innerHTML=tr('splitSortNote');note.style.color='var(--amber)';}
+  else{note.innerHTML=splitNoteHtml;note.style.color=splitNoteColor;}
+}
 function closeSplitModal(){document.getElementById('splitModal').classList.remove('open');}
 
 async function doSplitExport(){
   closeSplitModal();
   const dir=document.getElementById('splitDir').value;
   const after=document.getElementById('splitAfter').value;
+  const useLossless=after==='download'&&!!document.getElementById('splitLosslessMode')?.checked;
+  if(useLossless){await doSplitExportLossless(dir);return;}
   const fmt=getSplitFormat(),q=getSplitQuality();
   const useOrigRes=(document.getElementById('splitResMode')?.value==='original');
   showProgress(tr('processing'),0);
@@ -1926,6 +1979,53 @@ async function doSplitExport(){
     }else{
       showToast(tr('saved'));
     }
+  }catch(err){hideProgress();showToast(tr('errorP')+err.message);console.error(err);}
+}
+
+// 無劣化分割（方式B＝埋め込み）: 元ページを本物の半分サイズのページへ無劣化のまま
+// 配置する。無劣化不可のページは従来の画像化で半分ずつ出力する。
+async function doSplitExportLossless(dir){
+  const fmt=getSplitFormat(),q=getSplitQuality();
+  const useOrigRes=(document.getElementById('splitResMode')?.value==='original');
+  showProgress(tr('generatingLossless'),0);
+  await new Promise(r=>setTimeout(r,50));
+  try{
+    const{PDFDocument}=PDFLib;
+    clearSrcDocCache();
+    const newDoc=await PDFDocument.create();
+    for(let i=0;i<pages.length;i++){
+      showProgress(trf('splitting',i+1,pages.length),i/pages.length);
+      const p=pages[i];
+      const k=((p.rot90%4)+4)%4;
+      const baseW=p.cropRect?p.cropRect.w:((k%2)?p.origHeight:p.origWidth);
+      const baseH=p.cropRect?p.cropRect.h:((k%2)?p.origWidth:p.origHeight);
+      const hw=Math.floor(baseW/2);
+      const leftSub={x:0,y:0,w:hw,h:baseH};
+      const rightSub={x:hw,y:0,w:baseW-hw,h:baseH};
+      const ordered=dir==='rl'?[rightSub,leftSub]:[leftSub,rightSub];
+      const capable=p.losslessCapable&&p.srcPdfBytes&&p.pdfLibPageIndex!=null&&p.pdfLibPageIndex>=0&&(await getSrcDocForPage(p));
+      let rasterHalves=null;
+      for(const sub of ordered){
+        if(capable){
+          await addPageLossless(newDoc,null,null,p,sub,true);
+        }else{
+          if(!rasterHalves){
+            const final=await buildOutputCanvas(p,useOrigRes);
+            const chw=Math.floor(final.width/2);
+            rasterHalves=[cropCanvas(final,0,0,chw,final.height),cropCanvas(final,chw,0,final.width-chw,final.height)];
+          }
+          const c=(sub===leftSub)?rasterHalves[0]:rasterHalves[1];
+          const imgBytes=await canvasToImageBytes(c,fmt,q);
+          const img=(fmt==='png')?await newDoc.embedPng(imgBytes):await newDoc.embedJpg(imgBytes);
+          newDoc.addPage([c.width,c.height]).drawImage(img,{x:0,y:0,width:c.width,height:c.height});
+        }
+      }
+      await new Promise(r=>setTimeout(r,0));
+    }
+    const bytes=await newDoc.save();
+    hideProgress();
+    await downloadBytes(bytes,`${currentBaseName}${tr('suffixSplit')}.pdf`,'application/pdf');
+    showToast(tr('saved'));
   }catch(err){hideProgress();showToast(tr('errorP')+err.message);console.error(err);}
 }
 
@@ -1980,7 +2080,7 @@ async function exportPDFLossless(){
 // 1ページを無劣化で出力PDFに追加
 // addPageLossless: srcDoc/srcPages を p.srcPdfBytes から自動解決するため引数を削減
 // 旧シグネチャ (newDoc, srcDoc, srcPages, p) との後方互換のため第2-3引数は無視
-async function addPageLossless(newDoc,_srcDocArg,_srcPagesArg,p){
+async function addPageLossless(newDoc,_srcDocArg,_srcPagesArg,p,subRect=null,forceEmbed=false){
   // 第4引数なし（旧コードが3引数で呼んだ場合）に対応
   if(p===undefined){p=_srcDocArg;_srcDocArg=null;_srcPagesArg=null;}
   const cached=await getSrcDocForPage(p);
@@ -2001,10 +2101,18 @@ async function addPageLossless(newDoc,_srcDocArg,_srcPagesArg,p){
   const ow=p.origWidth,oh=p.origHeight;
   const k=((p.rot90%4)+4)%4;
 
-  // cropRect（表示キャンバスpx＝rot90後の画像px座標）→ 元画像px座標へ逆回転
+  // 実効クロップ（表示キャンバスpx＝rot90後の画像px座標、全画面表示に対する矩形）。
+  // subRect は cropRect 適用後の表示ページ内での部分矩形（分割保存用）。
+  let effCrop=p.cropRect||null;
+  if(subRect){
+    const base=p.cropRect||{x:0,y:0,w:(k%2?oh:ow),h:(k%2?ow:oh)};
+    effCrop={x:base.x+subRect.x,y:base.y+subRect.y,w:subRect.w,h:subRect.h};
+  }
+
+  // 実効クロップ → 元画像px座標へ逆回転
   function unrotateCrop(){
-    if(!p.cropRect)return null;
-    const cr=p.cropRect;
+    if(!effCrop)return null;
+    const cr=effCrop;
     let ix,iy,iw,ih;
     if(k===0){ix=cr.x;iy=cr.y;iw=cr.w;ih=cr.h;}
     else if(k===1){ix=cr.y;iy=ow-cr.x-cr.w;iw=cr.h;ih=cr.w;}
@@ -2013,7 +2121,7 @@ async function addPageLossless(newDoc,_srcDocArg,_srcPagesArg,p){
     return{ix,iy,iw,ih};
   }
 
-  if(p.angle===0){
+  if(p.angle===0&&!forceEmbed){
     // メタデータのみ変更で完全無劣化
     const[cp]=await newDoc.copyPages(srcDoc,[srcIdx]);
     newDoc.addPage(cp);
@@ -2040,16 +2148,16 @@ async function addPageLossless(newDoc,_srcDocArg,_srcPagesArg,p){
   const dispPtH=(k%2)?srcWpt:srcHpt;
 
   let outW,outH,cropOffXpt=0,cropOffYpt=0;
-  if(p.cropRect){
-    // cropRect は表示キャンバスpx（=rot90後の画像px）。表示ptへスケール
+  if(effCrop){
+    // effCrop は表示キャンバスpx（=rot90後の画像px）。表示ptへスケール
     const dispPxW=(k%2)?oh:ow;
     const dispPxH=(k%2)?ow:oh;
     const sx=dispPtW/dispPxW;
     const sy=dispPtH/dispPxH;
-    cropOffXpt=p.cropRect.x*sx;
-    cropOffYpt=p.cropRect.y*sy;
-    outW=p.cropRect.w*sx;
-    outH=p.cropRect.h*sy;
+    cropOffXpt=effCrop.x*sx;
+    cropOffYpt=effCrop.y*sy;
+    outW=effCrop.w*sx;
+    outH=effCrop.h*sy;
   }else{
     outW=dispPtW;outH=dispPtH;
   }
