@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NamaTunePDF v2.3</title>
+<title>NamaTunePDF v2.4</title>
 <meta name="description" content="スキャンした楽譜PDFの「傾き」を直し、ページ順の並べ替えや分割保存ができるアプリです。">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://nama1223.com/NamaTunePDF/">
@@ -264,7 +264,7 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
 <body>
 
 <div class="tabbar">
-  <div class="logo">NamaTunePDF <span>v2.3</span></div>
+  <div class="logo">NamaTunePDF <span id="verLabel" onclick="openChangelog()" data-i18n-title="verTitle" title="更新履歴を見る" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">v2.4</span></div>
   <div class="tab active" id="tab-correct" onclick="switchTab('correct')" data-i18n="tabCorrect">🎵 傾き補正</div>
   <div class="tab" id="tab-sort" onclick="switchTab('sort')" data-i18n="tabSort">🗂 並べ替え</div>
   <div class="tab" id="tab-settings" onclick="switchTab('settings')" data-i18n="tabSettings">⚙ 設定</div>
@@ -464,9 +464,9 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
       <input type="text" id="cfg_splitFileName"
         style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:4px 7px;font-size:12px"
         placeholder="{seq}) {file}_{name}"
-        oninput="cfgSave();cfgUpdateSplitPreview()">
+        oninput="cfgSave();splitFnameTemplate=null;updateFnamePreview(true)">
     </div>
-    <div class="fname-preview" id="cfg_splitPreview"></div>
+    <div class="fname-preview" id="cfg_splitPreview" onclick="openFnameList(true)" data-i18n-title="fnameListHint" title="クリックで実際のファイル名一覧をプレビュー" style="cursor:pointer"></div>
     <p style="font-size:10px;color:var(--text3);margin-top:4px" data-i18n="splitNameHelp">{seq}=連番　{seq2}/{seq3}=ゼロ埋め連番(2/3桁)　{name}=区切り名　{file}=元ファイル名　空欄のまま開くと自動生成</p>
   </div>
 
@@ -648,10 +648,10 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
     </div>
     <div class="modal-row">
       <label data-i18n="ssStartLabel">連番開始</label>
-      <input type="number" id="ssStartNum" min="0" value="1" style="width:60px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:4px 7px;font-size:12px">
+      <input type="number" id="ssStartNum" min="0" value="1" oninput="updateFnamePreview(true)" style="width:60px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:4px 7px;font-size:12px">
       <span style="font-size:11px;color:var(--text3);margin-left:6px;line-height:2" data-i18n="ssTokensNote">{seq}=連番　{seq2}/{seq3}=ゼロ埋め(2/3桁)　{name}=区切り名　{file}=元ファイル名</span>
     </div>
-    <div class="fname-preview" id="fnamePreview"></div>
+    <div class="fname-preview" id="fnamePreview" onclick="openFnameList()" data-i18n-title="fnameListHint" title="クリックで実際のファイル名一覧をプレビュー" style="cursor:pointer"></div>
     <div style="margin-top:10px;font-size:10px;color:var(--text3);margin-bottom:4px" data-i18n="ssPresetLabel">区切り名プリセット（改行区切り）</div>
     <div style="display:flex;gap:5px;margin-bottom:5px;align-items:center">
       <select id="ss_presetPicker" style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);padding:3px 6px;font-size:11px">
@@ -659,7 +659,7 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
       </select>
       <button class="btn btn-mini" onclick="ssApplyPreset()" data-i18n="btnApply">適用</button>
     </div>
-    <textarea class="preset-area" id="ssPresetArea" data-i18n-ph="ssPresetPh" placeholder="第1章&#10;第2章&#10;第3章"></textarea>
+    <textarea class="preset-area" id="ssPresetArea" oninput="updateFnamePreview(true)" data-i18n-ph="ssPresetPh" placeholder="第1章&#10;第2章&#10;第3章"></textarea>
     <div style="display:flex;gap:6px;margin-top:5px">
       <button class="btn" onclick="loadPresetFile()" style="font-size:11px" data-i18n="btnLoadTextFile">📂 テキストファイルから読込</button>
       <input type="file" id="presetFileInput" accept=".txt" style="display:none" onchange="onPresetFile(event)">
@@ -682,6 +682,29 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
     <div class="modal-btns">
       <button class="btn" onclick="closeSortSplitModal()" data-i18n="btnCancel">キャンセル</button>
       <button class="btn primary" onclick="doSortSplitExport()" data-i18n="btnSaveDo">保存する</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ファイル名一覧プレビューモーダル -->
+<div class="modal-bg" id="fnameListModal" style="z-index:400">
+  <div class="modal" style="width:460px">
+    <h3 data-i18n="fnameListTitle">📄 出力ファイル名の一覧</h3>
+    <div id="fnameListBody" style="max-height:55vh;overflow-y:auto;font-size:12px;line-height:1.9;word-break:break-all"></div>
+    <div class="modal-btns">
+      <button class="btn primary" onclick="document.getElementById('fnameListModal').classList.remove('open')" data-i18n="btnClose">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<!-- 更新履歴モーダル -->
+<div class="modal-bg" id="changelogModal" style="z-index:400">
+  <div class="modal" style="width:520px">
+    <h3 data-i18n="changelogTitle">📋 更新履歴</h3>
+    <div id="changelogBody" style="max-height:60vh;overflow-y:auto;font-size:12px;line-height:1.7"></div>
+    <div class="modal-btns">
+      <button class="btn primary" onclick="document.getElementById('changelogModal').classList.remove('open')" data-i18n="btnClose">閉じる</button>
     </div>
   </div>
 </div>
@@ -763,6 +786,11 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
 <script>
 // =====================================================
 // 更新履歴
+// [v2.4] NamaTunePDF
+//   - 区切りで分割保存: ファイル名サンプルが入力・連番開始・区切り名プリセット・
+//     設定タブのデフォルトファイル名の変更にリアルタイム追随
+//   - 例示ファイル名クリックで、実際に出力されるファイル名の一覧をプレビュー
+//   - ヘッダーのバージョン番号クリックで更新履歴を表示
 // [v2.3] NamaTunePDF
 //   - 並べ替えタブ: Ctrl+A（Cmd+A）で全選択（入力欄フォーカス時は通常動作）
 //   - 傾き補正タブ: 「全ページに同じ角度」が90°回転も含めて全ページへ適用
@@ -944,7 +972,7 @@ ja: {
   presetNameRequired: 'プリセット名を入力してください', presetSaved: '「{0}」を保存しました', presetDeleted: '「{0}」を削除しました',
   presetSelectRequired: 'プリセットを選択してください', presetApplied: '「{0}」を適用しました',
   jszipFailed: 'JSZipの読み込みに失敗しました', hdrInfoFmt: '{0}（{1}p）', hdrInfoMulti: '{0} 他{1}ファイル（{2}p）',
-  exampleSuffix: '.pdf（例）', fileLabelDefault: 'ファイル名', rotR90: '右90°', rotL90: '左90°',
+  exampleSuffix: '.pdf（例）', fnameListTitle: '📄 出力ファイル名の一覧', fnameListHint: 'クリックで実際のファイル名一覧をプレビュー', fnameListEmpty: '区切りがまだありません。並べ替えタブで区切りを入れると、実際のファイル名がここに並びます。', fnameListPages: '{0}ページ', changelogTitle: '📋 更新履歴', verTitle: '更新履歴を見る', fileLabelDefault: 'ファイル名', rotR90: '右90°', rotL90: '左90°',
   popupDividerLabel: '｜区切り追加', popupDividerCount: '区切り：{0}',
   popupPrevTitle: '表示中のページの手前に区切りを追加', popupNextTitle: '表示中のページの後ろに区切りを追加',
   pagesEmpty: 'ページが空です', popupInfoFmt: '{0}（{1} / {2}）',
@@ -1066,7 +1094,7 @@ en: {
   presetNameRequired: 'Enter a preset name', presetSaved: 'Saved "{0}"', presetDeleted: 'Deleted "{0}"',
   presetSelectRequired: 'Select a preset', presetApplied: 'Applied "{0}"',
   jszipFailed: 'Failed to load JSZip', hdrInfoFmt: '{0} ({1}p)', hdrInfoMulti: '{0} and {1} more ({2}p)',
-  exampleSuffix: '.pdf (example)', fileLabelDefault: 'file', rotR90: 'R 90°', rotL90: 'L 90°',
+  exampleSuffix: '.pdf (example)', fnameListTitle: '📄 Output file names', fnameListHint: 'Click to preview the actual file names', fnameListEmpty: 'No dividers yet. Add dividers in the Reorder tab and the actual file names will be listed here.', fnameListPages: '{0} pages', changelogTitle: '📋 Update history', verTitle: 'View update history', fileLabelDefault: 'file', rotR90: 'R 90°', rotL90: 'L 90°',
   popupDividerLabel: '｜ Add divider', popupDividerCount: 'Dividers: {0}',
   popupPrevTitle: 'Add a divider before the displayed page', popupNextTitle: 'Add a divider after the displayed page',
   pagesEmpty: 'There are no pages to save', popupInfoFmt: '{0} ({1} / {2})',
@@ -3322,7 +3350,7 @@ function openSortSplitModal(){
   const fnEl=document.getElementById('ssFileName');
   fnEl.value=splitFnameTemplate;
   // 入力するたびに変数に保存（グリッド更新はモーダルを閉じる時にまとめて行う）
-  fnEl.oninput=()=>{splitFnameTemplate=fnEl.value;};
+  fnEl.oninput=()=>{splitFnameTemplate=fnEl.value;updateFnamePreview(true);};
   updateFnamePreview();
   // 分割数に応じて保存方法（個別／ZIP）の初期選択を決める
   // （分割数が多いとブラウザの連続自動ダウンロード制限で一部欠落するリスクがあるためZIPを既定にする）
@@ -3390,8 +3418,82 @@ function buildFileName(tmpl,seq,name){
     .replace(/\{name\}/g,name)
     .replace(/\{file\}/g,currentBaseName);
 }
+
+function getSplitSectionsForPreview(useCfg){
+  const cfgFn=(document.getElementById('cfg_splitFileName')?.value||'').trim();
+  const tmpl=useCfg?(cfgFn||`{seq}) {file}_{name}`):(splitFnameTemplate!==null?splitFnameTemplate:(cfgFn||`{seq}) {file}_{name}`));
+  let seq=parseInt(document.getElementById('ssStartNum')?.value)||1;
+  const presetLines=(document.getElementById('ssPresetArea')?.value||'').split(/\r?\n/).map(x=>x.trim());
+  const sections=[];let cur=0;
+  sortPages.forEach(item=>{
+    if(item.isDivider){if(cur>0)sections.push({count:cur,name:item.name});cur=0;}
+    else cur++;
+  });
+  if(cur>0)sections.push({count:cur,name:tr('lastSection')});
+  for(let i=0;i<sections.length;i++){if(presetLines[i])sections[i].name=presetLines[i];}
+  const used=new Set();
+  return sections.map(sec=>{
+    let fname=buildFileName(tmpl,seq++,sec.name)+'.pdf';
+    let unique=fname,dupN=2;
+    while(used.has(unique)){unique=fname.replace(/\.pdf$/i,`_${dupN}.pdf`);dupN++;}
+    used.add(unique);
+    return {fname:unique,count:sec.count};
+  });
+}
+function openFnameList(useCfg){
+  const body=document.getElementById('fnameListBody');
+  const list=sortPages.some(p=>p.isDivider)?getSplitSectionsForPreview(useCfg):[];
+  body.innerHTML='';
+  if(!list.length){
+    const d=document.createElement('div');d.style.color='var(--text3)';d.textContent=tr('fnameListEmpty');body.appendChild(d);
+  }else{
+    list.forEach((it,i)=>{
+      const row=document.createElement('div');
+      row.style.cssText='display:flex;gap:8px;justify-content:space-between;border-bottom:1px solid var(--border);padding:2px 0';
+      const a=document.createElement('span');a.textContent=it.fname;
+      const b=document.createElement('span');b.style.cssText='color:var(--text3);white-space:nowrap';b.textContent=trf('fnameListPages',it.count);
+      row.appendChild(a);row.appendChild(b);body.appendChild(row);
+    });
+  }
+  document.getElementById('fnameListModal').classList.add('open');
+}
+const CHANGELOG=[
+ {date:'2026-12-22',ver:'v2.4',ja:['区切りで分割保存のファイル名サンプルが、入力・連番開始・区切り名プリセット・設定のデフォルトファイル名の変更にリアルタイムで追随','例示ファイル名をクリックすると、実際に出力されるファイル名の一覧をプレビューできる','ヘッダーのバージョン番号をクリックすると更新履歴が見られる'],
+  en:['Split-save file name sample now follows edits (template, start number, divider presets, default in Settings) in real time','Click the example file name to preview the actual output file names','Click the version number in the header to see the update history']},
+ {date:'2026-12-22',ver:'v2.3',ja:['並べ替えタブでCtrl+A（Cmd+A）による全選択に対応','「全ページに同じ角度」が90°回転も含めて全ページへ適用されるように','傾き補正と並べ替えのタブが状態を共有し、ページ順・回転・傾き・区切り・選択を保ったまま往復できるように'],
+  en:['Ctrl+A (Cmd+A) selects all in the Reorder tab','"Same angle for all pages" now includes 90° rotation','Deskew and Reorder tabs share state and can be switched back and forth seamlessly']},
+ {date:'2026-12-03',ver:'v2.2',ja:['A3→A4分割で全ページ無劣化対応の時は「無劣化で分割（全ページ対応）」と明記'],
+  en:['A3→A4 split now clearly labels fully lossless splitting']},
+ {date:'2026-12-03',ver:'v2.1',ja:['A3→A4分割に無劣化分割を追加（元ページを半分サイズのページへ無劣化配置）'],
+  en:['Lossless A3→A4 splitting added']},
+ {date:'2026-11-23',ver:'',ja:['英語モードと複数ファイル読み込みに対応'],
+  en:['English mode and multiple-file loading']},
+ {date:'2026-11-18',ver:'',ja:['チュートリアルを追加'],
+  en:['Tutorial added']},
+ {date:'',ver:'v2.0',ja:['並べ替えの選択・グループ移動・PDF追加ドロップを改善','A3→A4分割に解像度オプション追加'],
+  en:['Reorder selection, group move and PDF drop improvements','Resolution option for A3→A4 split']},
+ {date:'',ver:'v1.9',ja:['完全無劣化モードを追加（元PDF構造を保持）'],
+  en:['Fully lossless mode added']},
+ {date:'',ver:'v1.8',ja:['アプリ名をNamaTunePDFに刷新','大容量PDFのプレビュー緩和、操作パネルの省スペース化'],
+  en:['Renamed to NamaTunePDF','Large-PDF preview and panel layout improvements']},
+ {date:'',ver:'v1.7',ja:['配色を明るいテーマに変更','出力形式（JPEG/PNG）と品質設定、高解像度ディスプレイ対応'],
+  en:['Brighter theme','Output format/quality settings and HiDPI support']},
+];
+function openChangelog(){
+  const body=document.getElementById('changelogBody');body.innerHTML='';
+  CHANGELOG.forEach(e=>{
+    const h=document.createElement('div');
+    h.style.cssText='font-weight:700;margin-top:12px;color:var(--accent)';
+    h.textContent=[e.date,e.ver].filter(Boolean).join('　')||'—';
+    body.appendChild(h);
+    const ul=document.createElement('ul');ul.style.cssText='margin:2px 0 0 18px;padding:0';
+    (lang==='en'?e.en:e.ja).forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.appendChild(li);});
+    body.appendChild(ul);
+  });
+  document.getElementById('changelogModal').classList.add('open');
+}
 function loadPresetFile(){document.getElementById('presetFileInput').click();}
-function onPresetFile(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=ev=>document.getElementById('ssPresetArea').value=ev.target.result.trim();r.readAsText(f,'UTF-8');e.target.value='';}
+function onPresetFile(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=ev=>{document.getElementById('ssPresetArea').value=ev.target.result.trim();updateFnamePreview(true);};r.readAsText(f,'UTF-8');e.target.value='';}
 
 // JSZipをCDNから動的読み込み（ZIP一括ダウンロード用。未読み込みなら1回だけ取得）
 let jsZipLoadPromise=null;
