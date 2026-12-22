@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>NamaTunePDF v2.0</title>
+<title>NamaTunePDF v2.3</title>
 <meta name="description" content="スキャンした楽譜PDFの「傾き」を直し、ページ順の並べ替えや分割保存ができるアプリです。">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://nama1223.com/NamaTunePDF/">
@@ -264,7 +264,7 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
 <body>
 
 <div class="tabbar">
-  <div class="logo">NamaTunePDF <span>v2.0</span></div>
+  <div class="logo">NamaTunePDF <span>v2.3</span></div>
   <div class="tab active" id="tab-correct" onclick="switchTab('correct')" data-i18n="tabCorrect">🎵 傾き補正</div>
   <div class="tab" id="tab-sort" onclick="switchTab('sort')" data-i18n="tabSort">🗂 並べ替え</div>
   <div class="tab" id="tab-settings" onclick="switchTab('settings')" data-i18n="tabSettings">⚙ 設定</div>
@@ -763,6 +763,12 @@ aside.thumbs{width:156px;flex-shrink:0;background:var(--bg2);border-left:1px sol
 <script>
 // =====================================================
 // 更新履歴
+// [v2.3] NamaTunePDF
+//   - 並べ替えタブ: Ctrl+A（Cmd+A）で全選択（入力欄フォーカス時は通常動作）
+//   - 傾き補正タブ: 「全ページに同じ角度」が90°回転も含めて全ページへ適用
+//   - 傾き補正⇄並べ替えタブを状態共有化: タブ切替時に自動同期し、ページ順・削除・
+//     回転・傾き・区切り・選択を保持したまま往復できる（「補正タブに返す」も
+//     区切り等を壊さない形に変更）。並べ替えサムネイル/ポップアップにも傾きを反映
 // [v2.2] NamaTunePDF
 //   - A3→A4分割: 全ページ無劣化対応と判定できた時は、チェックの文言を
 //     「無劣化で分割（全ページ対応）」に切り替えて明記（「可能なページのみ」の
@@ -913,7 +919,7 @@ ja: {
   loading: '読み込み中…', loadErrorP: '読み込みエラー: ', pagesLoaded: '{0}ページ読み込みました',
   parsing: 'PDFを解析中…', pdfjsLoading: 'pdf.jsで読み込み中…', expanding: '画像を展開中… ({0}/{1})',
   rendering: 'ページをレンダリング中… ({0}/{1})', imgLoading: '画像を読み込み中…', imgLoadingN: '画像を読み込み中… ({0}/{1})',
-  dropToStart: 'PDFまたは画像をドロップして開始', appliedAll: '全ページに {0}° 適用', pageReset: 'ページ {0} をリセット',
+  dropToStart: 'PDFまたは画像をドロップして開始', appliedAll: '全ページに {0}°（回転 {1}°）適用', pageReset: 'ページ {0} をリセット',
   processing: '処理中…', splitting: '分割中… ({0}/{1})', generating: 'PDF生成中…', generatingN: 'PDF生成中… ({0}/{1})',
   pageProcessing: 'ページ {0}/{1} 処理中…', generatingLossless: '無劣化PDFを生成中…',
   sentToSort: '並べ替えタブに渡しました', saved: '保存しました！', savedLossless: '保存しました！（無劣化モード）',
@@ -1035,7 +1041,7 @@ en: {
   loading: 'Loading…', loadErrorP: 'Load error: ', pagesLoaded: 'Loaded {0} pages',
   parsing: 'Parsing PDF…', pdfjsLoading: 'Loading with pdf.js…', expanding: 'Extracting images… ({0}/{1})',
   rendering: 'Rendering pages… ({0}/{1})', imgLoading: 'Loading images…', imgLoadingN: 'Loading images… ({0}/{1})',
-  dropToStart: 'Drop a PDF or images to start', appliedAll: 'Applied {0}° to all pages', pageReset: 'Reset page {0}',
+  dropToStart: 'Drop a PDF or images to start', appliedAll: 'Applied {0}° (rotation {1}°) to all pages', pageReset: 'Reset page {0}',
   processing: 'Processing…', splitting: 'Splitting… ({0}/{1})', generating: 'Generating PDF…', generatingN: 'Generating PDF… ({0}/{1})',
   pageProcessing: 'Processing page {0}/{1}…', generatingLossless: 'Generating lossless PDF…',
   sentToSort: 'Sent to the Reorder tab', saved: 'Saved!', savedLossless: 'Saved! (lossless mode)',
@@ -1108,6 +1114,7 @@ let pages=[], curPage=0, zoom=1.0;
 let guides=[], guideDrag=null, guideIdCnt=0;
 const GUIDE_COLORS=['#4af','#f4a','#af4','#fa4','#a4f'];
 let sortPages=[], sortSelected=new Set(), sortDragIdx=null;
+let sortStateActive=false; // 並べ替え側の状態が正として存在するか（全削除時も補正側へ同期するため）
 let popupIdx=0, popupSrc='sort';
 let dividerIdCnt=0;
 
@@ -1360,7 +1367,7 @@ async function loadFiles(files){
   // 複数ファイルはドロップ順ではなくファイル名順（自然順）に統一する
   const sorted=sortFilesByName(files);
   const first=sorted[0];
-  pages=[];guides=[];sortPages=[];sortSelected=new Set();
+  pages=[];guides=[];sortPages=[];sortSelected=new Set();sortStateActive=false;
   originalPdfBytes=null;losslessAvailable=false;losslessLoadError=null;
   currentBaseName=first.name.replace(/\.[^.]+$/,'');
   splitFnameTemplate=null; // 新規ファイルを開いたらファイル名テンプレートをリセット
@@ -1649,8 +1656,10 @@ function rotate90(dir){
 function applyToAllPages(){
   if(pages.length===0)return;
   const a=pages[curPage].angle;
-  pages.forEach((p,i)=>{p.angle=a;updateThumbC(i);});
-  showToast(trf('appliedAll',a.toFixed(2)));
+  const r=pages[curPage].rot90;
+  pages.forEach((p,i)=>{p.angle=a;p.rot90=r;updateThumbC(i);});
+  renderPage();
+  showToast(trf('appliedAll',a.toFixed(2),r*90));
 }
 function resetCurrentPage(){
   if(pages.length===0)return;
@@ -1982,7 +1991,7 @@ async function doSplitExport(){
     hideProgress();
     await downloadBytes(bytes,`${currentBaseName}${tr('suffixSplit')}.pdf`,'application/pdf');
     if(after==='sort'){
-      sortPages=halves.map(h=>({canvas:h.canvas,label:h.label}));
+      sortPages=halves.map(h=>({canvas:h.canvas,label:h.label}));sortStateActive=true;
       sortSelected=new Set();buildSortGrid();switchTab('sort');
       showToast(tr('sentToSort'));
     }else{
@@ -2612,18 +2621,19 @@ function updateThumbC(i){
 // =====================================================
 // 並べ替えタブ
 // =====================================================
-function buildSortGrid(){
+function buildSortGrid(preserveSelection=false){
   if(sortPages.length===0&&pages.length>0){
     // 元PDFの参照を保持して、並べ替えだけなら無劣化で出力できるようにする
     sortPages=pages.map((p,i)=>({canvas:p.canvas,label:p.srcName||`P${i+1}`,page:p}));
     sortUndoStack=[];sortRedoStack=[];updateUndoRedoBadges();
   }
-  sortSelected=new Set();
+  if(sortPages.length>0)sortStateActive=true;
+  if(!preserveSelection)sortSelected=new Set();
   if(sortPages.length===0){
     document.getElementById('sortGrid').innerHTML='<div style="text-align:center;padding:40px 20px;pointer-events:none"><div style="font-size:44px;opacity:.2;margin-bottom:8px">🎵</div><p style="color:var(--text3);font-size:13px;line-height:1.7">'+tr('sortEmptyHtml')+'</p></div><div id="sortDropIndicator"></div>';
     updateSortToolbar();return;
   }
-  buildSortGridReal();
+  buildSortGridReal(preserveSelection);
 }
 
 // 分割保存時のファイル名割り当てを事前計算する
@@ -2655,10 +2665,14 @@ function getSortSectionMap(){
   return map;
 }
 
-function buildSortGridReal(){
+function buildSortGridReal(preserveSelection=false){
   const grid=document.getElementById('sortGrid');grid.innerHTML='';
   const ind=document.createElement('div');ind.id='sortDropIndicator';grid.appendChild(ind);
-  sortSelected=new Set();sortLastClicked=null;let pageIdx=0;
+  if(preserveSelection){
+    sortSelected=new Set([...sortSelected].filter(i=>sortPages[i]&&!sortPages[i].isDivider));
+    if(sortLastClicked!==null&&(!sortPages[sortLastClicked]||sortPages[sortLastClicked].isDivider))sortLastClicked=null;
+  }else{sortSelected=new Set();sortLastClicked=null;}
+  let pageIdx=0;
   // 区切り設定が存在する時だけファイル名マップを計算（区切りが無ければ全ページ同一ファイルなので非表示）
   const hasDivider=sortPages.some(p=>p.isDivider);
   const fnameMap=hasDivider?getSortSectionMap():new Map();
@@ -2724,7 +2738,7 @@ function buildSortGridReal(){
         numrow.appendChild(fnlbl);
       }
       const wrap=document.createElement('div');wrap.className='sort-canvas-wrap';
-      const tc=document.createElement('canvas');tc.className='sort-canvas-el';drawSortThumb(tc,item.canvas,(((item.rot90||0)+(item.page?.rot90||0))%4+4)%4);wrap.appendChild(tc);
+      const tc=document.createElement('canvas');tc.className='sort-canvas-el';drawSortThumb(tc,item.canvas,(((item.rot90||0)+(item.page?.rot90||0))%4+4)%4,item.page?.angle||0);wrap.appendChild(tc);
       const lbl=document.createElement('div');lbl.className='sort-card-label';lbl.textContent=item.label;
       const del=document.createElement('button');del.className='sort-del';del.textContent='✕';
       del.onclick=e=>{e.stopPropagation();sortPushUndo();sortPages.splice(i,1);buildSortGridReal();};
@@ -2732,6 +2746,7 @@ function buildSortGridReal(){
       grid.appendChild(card);
     }
   });
+  if(preserveSelection)updateSortSelection();
   updateSortToolbar();
 }
 
@@ -2742,7 +2757,7 @@ function updateSortSelection(){
   });
 }
 
-function drawSortThumb(tc,canvas,rot90){
+function drawSortThumb(tc,canvas,rot90,angleDeg=0){
   const k=(((rot90||0)%4)+4)%4;
   const sw=canvas.width,sh=canvas.height;
   const rotated=(k===1||k===3);
@@ -2751,7 +2766,7 @@ function drawSortThumb(tc,canvas,rot90){
   tc.width=Math.round(cw*sc);tc.height=Math.round(ch*sc);
   const c=tc.getContext('2d');c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
   c.fillStyle='#fff';c.fillRect(0,0,tc.width,tc.height);
-  c.save();c.translate(tc.width/2,tc.height/2);c.rotate(k*Math.PI/2);
+  c.save();c.translate(tc.width/2,tc.height/2);c.rotate(k*Math.PI/2+(angleDeg||0)*Math.PI/180);
   c.drawImage(canvas,-sw*sc/2,-sh*sc/2,sw*sc,sh*sc);
   c.restore();
 }
@@ -2779,19 +2794,21 @@ function rotateCanvasIfNeeded(src,rot90){
 // p.rot90 を sp.rot90 だけ一時シフトして fn を実行
 async function withSortRot(sp,fn){
   const extra=sp.rot90||0;
-  if(!extra)return await fn();
-  if(sp.page){
+  if(!extra&&!(sp.isBlank&&sp.page?.rot90))return await fn();
+  const blankDirect=sp.isBlank&&sp.blankPtW&&sp.blankPtH&&!(sp.page&&(sp.page.angle||sp.page.cropRect));
+  if(sp.page&&!blankDirect){
     // 通常ページ: page.rot90に並べ替えタブの回転を一時加算
     const orig=sp.page.rot90;
     sp.page.rot90=(((orig+extra)%4)+4)%4;
     try{return await fn();}
     finally{sp.page.rot90=orig;}
   }
-  if(sp.isBlank&&sp.blankPtW&&sp.blankPtH){
-    // 白紙ページ: 奇数回転ならW/Hを入れ替えてfnを呼ぶ
-    if(extra%2!==0){const tmp=sp.blankPtW;sp.blankPtW=sp.blankPtH;sp.blankPtH=tmp;}
+  if(blankDirect){
+    // 白紙ページ: 奇数回転ならW/Hを入れ替えてfnを呼ぶ（補正タブへ統合済みの回転も含める）
+    const total=((extra+(sp.page?.rot90||0))%4+4)%4;
+    if(total%2!==0){const tmp=sp.blankPtW;sp.blankPtW=sp.blankPtH;sp.blankPtH=tmp;}
     try{return await fn();}
-    finally{if(extra%2!==0){const tmp=sp.blankPtW;sp.blankPtW=sp.blankPtH;sp.blankPtH=tmp;}}
+    finally{if(total%2!==0){const tmp=sp.blankPtW;sp.blankPtW=sp.blankPtH;sp.blankPtH=tmp;}}
   }
   return await fn();
 }
@@ -3269,7 +3286,7 @@ async function exportSortedPDF(){
       const sp=pagesOnly[i];
       if(sp.page&&sp.page.losslessCapable&&sp.page.srcPdfBytes&&sp.page.pdfLibPageIndex!=null){
         await withSortRot(sp,()=>addPageLossless(newPdf,null,null,sp.page));
-      }else if(sp.isBlank&&sp.blankPtW&&sp.blankPtH){
+      }else if(sp.isBlank&&sp.blankPtW&&sp.blankPtH&&!(sp.page&&(sp.page.angle||sp.page.cropRect))){
         // 白紙ページ：pdf-libで直接生成（完全無劣化）
         await withSortRot(sp,()=>{newPdf.addPage([sp.blankPtW,sp.blankPtH]);return Promise.resolve();});
       }else if(sp.page){
@@ -3453,7 +3470,7 @@ async function doSortSplitExport(){
         if(sp.page&&sp.page.losslessCapable&&sp.page.srcPdfBytes&&sp.page.pdfLibPageIndex!=null){
           // 完全無劣化：ページごとのsrcPdfBytesからコピー
           await withSortRot(sp,()=>addPageLossless(newPdf,null,null,sp.page));
-        }else if(sp.isBlank&&sp.blankPtW&&sp.blankPtH){
+        }else if(sp.isBlank&&sp.blankPtW&&sp.blankPtH&&!(sp.page&&(sp.page.angle||sp.page.cropRect))){
           // 白紙ページ：pdf-libで直接生成（完全無劣化）
           await withSortRot(sp,()=>{newPdf.addPage([sp.blankPtW,sp.blankPtH]);return Promise.resolve();});
         }else if(sp.page){
@@ -3497,25 +3514,74 @@ async function doSortSplitExport(){
   }catch(err){clearSrcDocCache();hideProgress();showToast(tr('errorP')+err.message);console.error(err);}
 }
 
-// 返却
-function returnToCorrect(){
-  const pn=sortPages.filter(p=>!p.isDivider);if(!pn.length){showToast(tr('noReturnPages'));return;}
-  pages=pn.map((sp,i)=>{
-    // 元PDFページへの参照を保持していれば、無劣化情報を引き継ぐ
-    if(sp.page){
-      // 並べ替えタブで加えた回転を補正タブの page.rot90 に統合する
-      if(sp.rot90){sp.page.rot90=(((sp.page.rot90||0)+(sp.rot90||0))%4+4)%4;}
-      return sp.page;
-    }
-    // A3→A4分割で生まれたページなど、元PDFと対応しないものは画像として扱う
-    return{sourceType:'image',canvas:sp.canvas,jpegBytes:null,origWidth:sp.canvas.width,origHeight:sp.canvas.height,angle:0,rot90:0,cropRect:null,cropAspect:'free',srcName:sp.label||`P${i+1}`,losslessCapable:false};
+// =====================================================
+// タブ間の状態共有（傾き補正⇄並べ替え）
+// sortPages の各項目は page オブジェクトを共有し、angle/rot90/cropRect は
+// page 側が正。並べ替え側で加えた回転 sp.rot90 は、補正タブへ移る時に
+// page.rot90 へ統合して sp.rot90=0 に戻す（合計は不変・二重加算防止）。
+// 区切り・選択・Undo履歴は保持したまま往復できる。
+// =====================================================
+function ensureSortPageObj(sp,i){
+  if(sp.isDivider)return null;
+  if(!sp.page){
+    sp.page={sourceType:'image',canvas:sp.canvas,jpegBytes:null,
+      origWidth:sp.canvas.width,origHeight:sp.canvas.height,
+      angle:0,rot90:0,cropRect:null,cropAspect:'free',
+      srcName:sp.label||`P${i+1}`,losslessCapable:false};
+  }
+  return sp.page;
+}
+function syncSortToCorrect(){
+  if(!sortStateActive)return false;
+  const oldCur=pages[curPage];
+  sortPages.forEach((sp,i)=>{
+    if(sp.isDivider)return;
+    const p=ensureSortPageObj(sp,i);
+    if(sp.rot90){p.rot90=(((p.rot90||0)+(sp.rot90||0))%4+4)%4;sp.rot90=0;}
   });
-  sortPages=[];sortSelected=new Set();
+  // Undo/Redoスナップショット側の sp.rot90 も0化し、復元時の二重加算を防ぐ
+  // （順序・削除のUndoは従来通り。回転だけは統合時点で確定する）
+  [sortUndoStack,sortRedoStack].forEach(st=>st.forEach(snap=>snap.forEach(sp=>{if(sp.rot90)sp.rot90=0;})));
+  pages=sortPages.filter(sp=>!sp.isDivider).map(sp=>sp.page);
   document.getElementById('pageTotalLabel').textContent=`/ ${pages.length}`;
   document.getElementById('thumbPageCount').textContent=`${pages.length}p`;
+  ['btnExportNormal','btnExportSplit'].forEach(id=>document.getElementById(id).disabled=pages.length===0);
+  buildThumbsC();
+  if(pages.length===0){
+    curPage=0;
+    const mc=document.getElementById('mainCanvas');mc.getContext('2d').clearRect(0,0,mc.width,mc.height);
+    document.getElementById('canvasHint').style.display='';
+    updateAngleDisplay(0);
+    return true;
+  }
+  document.getElementById('canvasHint').style.display='none';
+  // 選択中の先頭ページ、無ければ直前に見ていたページ、無ければ現在位置を維持
+  const selIdx=[...sortSelected].filter(i=>sortPages[i]&&!sortPages[i].isDivider).sort((a,b)=>a-b)[0];
+  let target=-1;
+  if(selIdx!==undefined)target=pages.indexOf(sortPages[selIdx].page);
+  if(target<0&&oldCur)target=pages.indexOf(oldCur);
+  if(target<0)target=Math.min(curPage,pages.length-1);
+  updateQualityBadge();
+  gotoPage(target);
+  return true;
+}
+function syncCorrectToSort(){
+  // page参照共有のため angle/rot90/crop はそのまま反映される。
+  // ここでは並べ替え側の構築（初回）と、現在ページの位置提示だけ行う。
+  buildSortGrid(true);
+  if(sortSelected.size===0&&pages.length>0){
+    const idx=sortPages.findIndex(sp=>!sp.isDivider&&sp.page===pages[curPage]);
+    if(idx>=0){sortSelected.add(idx);sortLastClicked=idx;updateSortSelection();updateSortToolbar();}
+  }
+}
+
+// 返却（状態共有化に伴い、区切り・選択・Undoを保持したまま補正タブへ移る）
+function returnToCorrect(){
+  const pn=sortPages.filter(p=>!p.isDivider);if(!pn.length){showToast(tr('noReturnPages'));return;}
+  sortStateActive=true;
+  syncSortToCorrect();
   document.getElementById('hdrInfo').textContent=trf('returnedInfo',pages.length);
-  ['btnExportNormal','btnExportSplit'].forEach(id=>document.getElementById(id).disabled=false);
-  buildThumbsC();gotoPage(0);updateQualityBadge();switchTab('correct');
+  switchTab('correct');
   showToast(trf('returnedToast',pages.length));
 }
 
@@ -3651,19 +3717,19 @@ async function applySortPdfDrop(mode){
     // 複数ファイルはファイル名の区切りを挟んで連結する
     const joined=[];
     blocks.forEach((b,bi)=>{if(bi>0)joined.push(mkDiv(b.file));joined.push(...b.entries);});
-    sortPages=joined;buildSortGridReal();
+    sortPages=joined;sortStateActive=true;buildSortGridReal();
     showToast(trf('pagesLoaded',totalPages));
   }else if(mode==='prepend'){
     sortPushUndo();
     const block=[];
     blocks.forEach(b=>{block.push(...b.entries,mkDiv(b.file));});
-    sortPages=[...block,...sortPages];buildSortGridReal();
+    sortPages=[...block,...sortPages];sortStateActive=true;buildSortGridReal();
     showToast(trf('pagesInsertedFirst',totalPages));
   }else if(mode==='append'){
     sortPushUndo();
     const block=[];
     blocks.forEach(b=>{block.push(mkDiv(b.file),...b.entries);});
-    sortPages=[...sortPages,...block];buildSortGridReal();
+    sortPages=[...sortPages,...block];sortStateActive=true;buildSortGridReal();
     showToast(trf('pagesInsertedLast',totalPages));
   }
 }
@@ -3697,10 +3763,11 @@ function renderPopup(){
   pc.width=Math.round(displayW*sc);pc.height=Math.round(displayH*sc);
   const c=pc.getContext('2d');c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
   c.fillStyle='#fff';c.fillRect(0,0,pc.width,pc.height);
-  if(k===0){
+  const angleDeg=popupSrc==='sort'?(sp.page?.angle||0):(sp.angle||0);
+  if(k===0&&!angleDeg){
     c.drawImage(rawSrc,0,0,pc.width,pc.height);
   }else{
-    c.save();c.translate(pc.width/2,pc.height/2);c.rotate(k*Math.PI/2);
+    c.save();c.translate(pc.width/2,pc.height/2);c.rotate(k*Math.PI/2+angleDeg*Math.PI/180);
     c.drawImage(rawSrc,-srcW*sc/2,-srcH*sc/2,srcW*sc,srcH*sc);
     c.restore();
   }
@@ -3761,9 +3828,11 @@ function popupAddDivider(dir){
 // タブ切替・共通
 // =====================================================
 function switchTab(name){
+  const prev=document.querySelector('.tab.active')?.id.replace(/^tab-/,'');
   document.querySelectorAll('.tab').forEach(el=>el.classList.toggle('active',el.id==='tab-'+name));
   document.querySelectorAll('.tab-content').forEach(el=>el.classList.toggle('active',el.id==='content-'+name));
-  if(name==='sort')buildSortGrid();
+  if(name==='sort'&&prev!=='sort')syncCorrectToSort();
+  if(name==='correct'&&prev!=='correct')syncSortToCorrect();
   if(name==='settings'){cfgLoadPresetList();updateDirUI(); if(typeof syncTutorialToggle==='function')syncTutorialToggle();}
 }
 
@@ -3956,6 +4025,12 @@ document.addEventListener('keydown',e=>{
   // 並べ替えタブのショートカット（テキスト入力中は無効）
   const onSort=document.getElementById('tab-sort').classList.contains('active');
   if(onSort){
+    // Ctrl+A / Cmd+A: 全選択（全選択ボタンと同じ。入力欄・編集中・モーダル表示中は通常動作）
+    if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&(e.key==='a'||e.key==='A')
+      &&tag!=='INPUT'&&tag!=='TEXTAREA'&&tag!=='SELECT'&&!e.target.isContentEditable
+      &&!document.querySelector('.modal.open')){
+      e.preventDefault();sortSelectAll();return;
+    }
     // Ctrl+Z: 元に戻す
     if(e.ctrlKey&&!e.shiftKey&&(e.key==='z'||e.key==='Z')){e.preventDefault();sortUndo();return;}
     // Ctrl+Y / Ctrl+Shift+Z: やり直す
